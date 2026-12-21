@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>もくきんのけん ようす</title>
+<!--
+  もくきんのけん（RZ/V2H）のようすを、micro:bit の BLE UART 経由でスマホに表示する。
+  iPhone は Bluefy（Web Bluetooth が使えるブラウザ）で開く。
+  micro:bit 側は microbit_eye.ts、ボード側は greeter.py の status_loop。
+  受け取る 1 行の json:
+    p 人がいる(1/0)  n 人数  d 距離[m]  e 表情(FER+ の英名)  ep その確からしさ  k 覚えている人(1)
+    nm 名前  c 会話中(1)  z おやすみ中(1)  t チップの温度[℃]  f カメラの fps
+    micro:bit から 5 秒ごと: mb micro:bit の温度[℃]  age 最後にボードから届いてからの秒
+-->
+<style>
+  :root {
+    --bg: #f5f3ef; --card: #ffffff; --ink: #222; --sub: #6b6b6b; --line: #e2ded6;
+    --accent: #c0392b; --ok: #2e7d32; --warn: #e67e22; --bad: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17171a; --card: #232328; --ink: #f0f0f0; --sub: #a0a0a8; --line: #35353c; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px 14px calc(24px + env(safe-area-inset-bottom));
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  #conn {
+    font-size: 17px; font-weight: 600; border: 0; border-radius: 12px; padding: 12px 16px;
+    background: var(--accent); color: #fff;
+  }
+  #conn.on { background: var(--sub); }
+  #demo {
+    font-size: 15px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 12px;
+    background: var(--card); color: var(--ink); margin-right: 4px;
+  }
+  #demo.on { border-color: var(--accent); color: var(--accent); }
+  #msg { font-size: 14px; color: var(--sub); margin: 0 0 12px; min-height: 1.4em; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px;
+  }
+  .wide { grid-column: 1 / -1; }
+  .label { font-size: 13px; color: var(--sub); margin-bottom: 6px; }
+  .big { font-size: 30px; font-weight: 700; line-height: 1.2; word-break: break-all; }
+  .small { font-size: 14px; color: var(--sub); margin-top: 4px; }
+  .face { font-size: 44px; line-height: 1; margin-right: 6px; vertical-align: middle; }
+  .bar { height: 10px; border-radius: 5px; background: var(--line); margin-top: 10px; overflow: hidden; position: relative; }
+  .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--ok); width: 0; transition: width .4s; }
+  .bar > b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--sub); }
+  .dim { opacity: .35; }
+  #state.talk { color: var(--accent); }
+  .t-ok { color: var(--ok); } .t-warn { color: var(--warn); } .t-bad { color: var(--bad); }
+  footer { margin-top: 14px; font-size: 12px; color: var(--sub); text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>もくきんのけん</h1>
+  <div>
+    <button id="demo">デモ</button>
+    <button id="conn">つなぐ</button>
+  </div>
+</header>
+<p id="msg">「つなぐ」を押して、BBC micro:bit を選んでください。</p>
+
+<div class="grid">
+  <div class="card wide">
+    <div class="label">いまのようす</div>
+    <div class="big" id="state">—</div>
+    <div class="small" id="stateSub"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">人</div>
+    <div class="big" id="people">—</div>
+  </div>
+
+  <div class="card">
+    <div class="label">距離</div>
+    <div class="big" id="dist">—</div>
+    <div class="bar"><i id="distBar"></i><b id="nearMark"></b></div>
+    <div class="small" id="distSub"></div>
+  </div>
+
+  <div class="card wide" id="faceCard">
+    <div class="label">表情（AI の推定）</div>
+    <div class="big"><span class="face" id="emoIcon">·</span><span id="emo">—</span></div>
+    <div class="small" id="emoSub"></div>
+  </div>
+
+  <div class="card wide" id="nameCard">
+    <div class="label">だれか（顔の記憶）</div>
+    <div class="big" id="name">—</div>
+  </div>
+
+  <div class="card">
+    <div class="label">チップの温度（RZ/V2H）</div>
+    <div class="big" id="temp">—</div>
+    <div class="small" id="fps"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">micro:bit の温度</div>
+    <div class="big" id="mbTemp">—</div>
+    <div class="small" id="mbSub"></div>
+  </div>
+</div>
+
+<footer id="updated">まだ受け取っていません</footer>
+
+<script>
+"use strict";
+// micro:bit の UART サービス（micro:bit から見て TX が 6e400002、RX が 6e400003）
+const UART = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const UART_TX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+const NEAR_M = 1.5;      // greeter.py の NEAR_M（この距離より近いと話しかける）
+const MAX_M = 4;         // 距離のバーの右端
+
+const EMO = {
+  neutral:   ["🙂", "ふつう"],
+  happiness: ["😄", "笑顔"],
+  surprise:  ["😲", "驚いた顔"],
+  sadness:   ["😢", "悲しそう"],
+  anger:     ["😠", "怒ったよう"],
+  disgust:   ["😖", "いやそう"],
+  contempt:  ["😒", "いやそう"],
+  fear:      ["😨", "不安そう"],
+};
+
+const $ = (id) => document.getElementById(id);
+let device = null, wantConnected = false, buf = "", lastBoard = 0, lastAny = 0;
+const decoder = new TextDecoder();
+
+function setMsg(s) { $("msg").textContent = s; }
+
+$("conn").addEventListener("click", async () => {
+  if (device && device.gatt.connected) {
+    wantConnected = false;
+    device.gatt.disconnect();
+    return;
+  }
+  if (!navigator.bluetooth) {
+    setMsg("このブラウザは Bluetooth を使えません。iPhone では Bluefy で開いてください。");
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "BBC micro:bit" }],
+      optionalServices: [UART],
+    });
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    wantConnected = true;
+    await connect();
+  } catch (e) {
+    setMsg("つなげませんでした: " + e.message);
+  }
+});
+
+async function connect() {
+  setMsg("つないでいます…");
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(UART);
+  const tx = await svc.getCharacteristic(UART_TX);
+  tx.addEventListener("characteristicvaluechanged", onData);
+  await tx.startNotifications();
+  buf = "";
+  $("conn").textContent = "切る";
+  $("conn").classList.add("on");
+  setMsg("つながりました（" + (device.name || "micro:bit") + "）");
+}
+
+async function onDisconnected() {
+  $("conn").textContent = "つなぐ";
+  $("conn").classList.remove("on");
+  if (!wantConnected) { setMsg("切りました。"); return; }
+  setMsg("切れました。つなぎ直しています…");
+  for (let i = 0; i < 10 && wantConnected; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try { await connect(); return; } catch (e) { /* もう一度 */ }
+  }
+  if (wantConnected) setMsg("つなぎ直せませんでした。「つなぐ」を押してください。");
+}
+
+function onData(ev) {
+  buf += decoder.decode(ev.target.value, { stream: true });
+  let i;
+  while ((i = buf.indexOf("\n")) >= 0) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (!line) continue;
+    try { show(JSON.parse(line)); } catch (e) { /* 途中から受けた行などは捨てる */ }
+  }
+  if (buf.length > 1000) buf = "";
+}
+
+function show(s) {
+  lastAny = Date.now();
+  if ("mb" in s) {                    // micro:bit から（5 秒ごと）
+    $("mbTemp").textContent = s.mb + " ℃";
+    $("mbSub").textContent = s.age < 0 ? "ボードからまだ届いていません"
+      : s.age > 5 ? `ボードから ${s.age} 秒届いていません` : "ボードとつながっています";
+    return;
+  }
+  lastBoard = Date.now();
+
+  // いまのようす
+  const st = $("state");
+  st.classList.toggle("talk", !!s.c);
+  st.textContent = s.c ? "お話し中" : s.z ? "おやすみ中" : s.p ? "人を見ています" : "待っています";
+  $("stateSub").textContent = s.z ? "しばらく人が来ていません" : "";
+
+  // 人
+  $("people").textContent = s.p ? (s.n > 1 ? `${s.n} 人` : "いる") : "いない";
+
+  // 距離
+  if (s.p && typeof s.d === "number") {
+    $("dist").textContent = s.d.toFixed(1) + " m";
+    const near = s.d <= NEAR_M;
+    $("distSub").textContent = near ? "話しかける距離" : "少し遠い";
+    const bar = $("distBar");
+    bar.style.width = Math.min(100, (s.d / MAX_M) * 100) + "%";
+    bar.style.background = near ? "var(--ok)" : "var(--warn)";
+  } else {
+    $("dist").textContent = "—";
+    $("distSub").textContent = s.p ? "測っています" : "";
+    $("distBar").style.width = "0";
+  }
+
+  // 表情
+  const emo = s.p && s.e ? (EMO[s.e] || ["🙂", s.e]) : null;
+  $("faceCard").classList.toggle("dim", !emo);
+  $("emoIcon").textContent = emo ? emo[0] : "·";
+  $("emo").textContent = emo ? emo[1] : "—";
+  $("emoSub").textContent = emo && s.ep ? `確からしさ ${Math.round(s.ep * 100)}%（外れることもあります）` : "";
+
+  // 名前
+  $("nameCard").classList.toggle("dim", !s.p);
+  $("name").textContent = !s.p ? "—" : s.nm ? s.nm + " さん" : s.k ? "会ったことのある人" : "まだ分かりません";
+
+  // 温度
+  if (typeof s.t === "number") {
+    const t = $("temp");
+    t.textContent = s.t.toFixed(1) + " ℃";
+    t.className = "big " + (s.t >= 85 ? "t-bad" : s.t >= 70 ? "t-warn" : "t-ok");
+  }
+  $("fps").textContent = typeof s.f === "number" ? `カメラ ${s.f} fps` : "";
+}
+
+// デモ: micro:bit なしで画面の動きを見る（2 秒ごとに場面が変わる）
+const DEMO = [
+  { p: 0, n: 0, d: null, c: 0, z: 1, t: 48.2, f: 2.0 },
+  { p: 1, n: 1, d: 3.2, c: 0, z: 0, t: 52.5, f: 9.8, e: "neutral", ep: 0.71 },
+  { p: 1, n: 1, d: 1.2, c: 1, z: 0, t: 63.1, f: 9.6, e: "happiness", ep: 0.64, k: 1, nm: "たろう" },
+  { p: 1, n: 2, d: 0.9, c: 1, z: 0, t: 66.4, f: 9.5, e: "surprise", ep: 0.52, k: 1, nm: "たろう" },
+  { p: 1, n: 1, d: 1.0, c: 1, z: 0, t: 72.0, f: 9.7, e: "sadness", ep: 0.45 },
+];
+let demoTimer = null, demoStep = 0;
+$("demo").addEventListener("click", () => {
+  if (demoTimer) {
+    clearInterval(demoTimer); demoTimer = null;
+    $("demo").classList.remove("on"); setMsg("デモを止めました。");
+    return;
+  }
+  $("demo").classList.add("on"); setMsg("デモ中（作りもののデータです）");
+  const tick = () => {
+    show(DEMO[demoStep++ % DEMO.length]);
+    show({ mb: 24, age: 0 });
+  };
+  tick(); demoTimer = setInterval(tick, 2000);
+});
+
+$("nearMark").style.left = (NEAR_M / MAX_M) * 100 + "%";
+
+setInterval(() => {
+  if (!lastAny) return;
+  const sec = Math.round((Date.now() - lastBoard) / 1000);
+  $("updated").textContent = !lastBoard ? "ボードからまだ届いていません"
+    : sec <= 3 ? "最新" : `${sec} 秒前の情報（ボードから届いていません）`;
+}, 1000);
+</script>
+</body>
+</html>
