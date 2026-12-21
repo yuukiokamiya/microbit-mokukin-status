@@ -5,7 +5,8 @@ RZ/V2H で動く会話ロボット「もくきんのけん」のようすを、�
 
 - 画面（GitHub Pages）: https://yuukiokamiya.github.io/microbit-mokukin-status/
 - 表示するもの: けんくんの目（micro:bit の 5×5 LED と同じ動き）、いまのようす（お話し中・人を見ています・待っています・おやすみ中）、人がいるか（人数）、距離、
-  表情（AI の推定）、だれか（顔の記憶の名前）、RZ/V2H のチップ温度、micro:bit の温度
+  表情（AI の推定）、だれか（顔の記憶の名前）、RZ/V2H のチップ温度、micro:bit の温度、
+  処理の速さ（カメラ画像の取得から DRP-AI の推論までの内訳）
 
 | ファイル | 内容 |
 |---|---|
@@ -49,7 +50,8 @@ micro:bit → スマホ（BLE UART、micro:bit の TX `6e400002-…` の indicat
 | `e` / `ep` | 表情（FER+ の neutral happiness surprise sadness anger disgust contempt fear）／確からしさ |
 | `k` / `nm` | 覚えている人（1）／名前（`\uXXXX` の ASCII で送る） |
 | `c` / `z` | 会話中（1）／おやすみ中（1） |
-| `t` / `f` | チップの温度 [℃]／カメラの fps |
+| `t` / `f` | チップの温度 [℃]／人の検出の回数（回/秒。人がいないときはわざと少なくしている） |
+| `ms` | 処理時間 [ms]（なめらかにした値）: [1 フレーム全体, 前処理, detect 全体, DRP-AI YOLO, C 前後処理, 顔, 距離, スマホへの送信] |
 | `mb` / `age` | micro:bit から 5 秒ごと: micro:bit の温度 [℃]／ボードから最後に届いてからの秒（-1 = まだ） |
 | `m` / `x` `y` / `b` | micro:bit から 250 ms ごと: 目の表情／黒目の位置（0..4 の 10 倍）／まばたきを始めた（1）。画面上の目を LED と同じ描き方で動かす |
 

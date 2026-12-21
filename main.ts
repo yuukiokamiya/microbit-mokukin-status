@@ -187,7 +187,7 @@ basic.forever(function () {
 })
 
 serial.redirectToUSB()
-serial.setRxBufferSize(200)   // S の行は 100 バイトをこえることがある（既定の 20 バイトでは切れる）
+serial.setRxBufferSize(254)   // S の行は 200 バイト近くになる（既定の 20 バイトでは切れる。最大 255）
 serial.setBaudRate(BaudRate.BaudRate115200)
 serial.onDataReceived(serial.delimiters(Delimiters.NewLine), function () {
     command(serial.readUntil(serial.delimiters(Delimiters.NewLine)))
