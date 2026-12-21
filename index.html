@@ -301,8 +301,7 @@ function showPerf(s) {
   const period = 1000 / s.f;                          // 1 フレームあたりの時間
   const [frame, prep, yolo, infer, cpu, face, stereo, own] = ms;
   $("rate").textContent = `${s.f.toFixed(1)} 回/秒`;
-  $("rateSub").textContent = (s.p ? "人を見ているので全速で検出しています" : "人がいないので、わざと回数を抑えています")
-    + `（1 回 ${period.toFixed(0)} ms）`;
+  $("rateSub").textContent = (s.p ? "全速" : "待機中は控えめ") + `（1 回 ${period.toFixed(0)} ms）`;
   const parts = [
     n(prep), n(infer), n(cpu),
     Math.max(0, n(yolo) - n(infer) - n(cpu)),
@@ -317,11 +316,11 @@ function showPerf(s) {
   const row = (name, v, note) => `<tr><td>${name}<br><span class="note">${note}</span></td>` +
     `<td>${typeof v === "number" ? v.toFixed(1) + " ms" : "—"}</td></tr>`;
   $("perf").innerHTML =
-    row("1 フレームの処理（全体）", frame, "カメラ画像を受け取ってから、人の検出が終わるまで") +
+    row("1 フレームの処理（全体）", frame, "画像を受け取ってから検出まで") +
     row("DRP-AI で YOLO", infer, "人と物の検出（416×416）") +
-    row("顔（DRP-AI）", face, "顔の検出・照合・表情。0.5 秒に 1 回、別の流れで") +
-    row("距離（ステレオ）", stereo, "2 台のカメラから距離を計算。別の流れで") +
-    `<tr><td>スマホへの送信<br><span class="note">この画面のための処理。1 秒に 1 回</span></td>` +
+    row("顔（DRP-AI）", face, "検出・照合・表情。0.5 秒ごと") +
+    row("距離（ステレオ）", stereo, "2 台のカメラで計算") +
+    `<tr><td>スマホへの送信<br><span class="note">この画面のため。1 秒ごと</span></td>` +
     `<td>${typeof own === "number" ? own.toFixed(2) + " ms（" + (own / 10).toFixed(3) + " %）" : "—"}</td></tr>`;
 }
 
