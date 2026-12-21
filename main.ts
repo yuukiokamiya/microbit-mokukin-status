@@ -11,7 +11,7 @@
 //     S {json}     ようす（人・表情・名前・距離・温度）。json をそのまま BLE UART でスマホへ送る
 // ・ボタン A：表情を順に切り替え（テスト用）／ボタン B：まばたき
 // ・BLE UART（スマホの Bluefy で ble_status.html を開いてつなぐ）：
-//     ボードからの S の json に加えて、5 秒ごとに {"mb":micro:bit の温度,"age":最後に S を受けてからの秒} を送る
+//     ボードからの S の json、250 ms ごとに目の状態、5 秒ごとに micro:bit の温度を送る（下の「BLE」）
 //   MakeCode での準備：
 //     1. 「拡張機能」で bluetooth を追加（radio と一緒には使えないので、radio を外すか聞かれたら外す）
 //     2. 歯車 →「プロジェクトの設定」で「No Pairing Required」を選ぶ（ペアリングなしでつながる）
@@ -40,6 +40,8 @@ let blinkStep = -1    // まばたき中のコマ番号（-1 = していない�
 const BLINK = [0.5, 1, 1, 0.5]   // まばたきのまぶたの閉じ具合
 let bleOn = false     // スマホが BLE でつながっている
 let lastStatus = -1   // 最後に S を受けた時刻（-1 = まだ）
+let outStatus = ""    // まだスマホへ送っていない S の json
+let blinked = false   // 前に目の状態を送ってから、まばたきを始めた
 let frame: number[] = []
 for (let i = 0; i < 25; i++) frame.push(0)
 
@@ -122,7 +124,10 @@ function look(x: number, y: number) {
 }
 
 function blink() {
-    if (blinkStep < 0) blinkStep = 0
+    if (blinkStep < 0) {
+        blinkStep = 0
+        blinked = true
+    }
 }
 
 function command(line: string) {
@@ -141,11 +146,17 @@ function command(line: string) {
         serial.writeLine("OK eye")
     } else if (a[0] == "S" && line.length > 2) {
         lastStatus = control.millis()
-        if (bleOn) bluetooth.uartWriteString(line.substr(2) + "\n")
+        outStatus = line.substr(2)          // 送るのは下の送信ループ（BLE へ書くのは 1 か所だけ）
     }
 }
 
 // ---- BLE（スマホへようすを送る） ----
+// 送るもの（1 行 1 json）:
+//   250 ms ごと  {"m":表情,"x":黒目の位置x10,"y":同,"b":まばたきした(1)}  → ブラウザが同じ目を描く
+//   届いたら     ボードからの S の json
+//   5 秒ごと     {"mb":micro:bit の温度,"age":最後に S を受けてからの秒}
+// uartWriteString は 20 バイトずつに分けて送るので、2 か所から同時に書くと行がまざる。
+// そのため書くのはこのループだけにしている。
 bluetooth.onBluetoothConnected(function () {
     bleOn = true
 })
@@ -153,11 +164,26 @@ bluetooth.onBluetoothDisconnected(function () {
     bleOn = false
 })
 bluetooth.startUartService()
+let nextMb = 0
 basic.forever(function () {
-    basic.pause(5000)
-    if (!bleOn) return
-    const age = lastStatus < 0 ? -1 : Math.idiv(control.millis() - lastStatus, 1000)
-    bluetooth.uartWriteString("{\"mb\":" + input.temperature() + ",\"age\":" + age + "}\n")
+    basic.pause(250)
+    if (!bleOn) {
+        outStatus = ""
+        return
+    }
+    bluetooth.uartWriteString("{\"m\":\"" + mode + "\",\"x\":" + Math.round(px * 10) + ",\"y\":" + Math.round(py * 10)
+        + (blinked ? ",\"b\":1" : "") + "}\n")
+    blinked = false
+    if (outStatus.length > 0) {
+        const s = outStatus
+        outStatus = ""
+        bluetooth.uartWriteString(s + "\n")
+    }
+    if (control.millis() > nextMb) {
+        nextMb = control.millis() + 5000
+        const age = lastStatus < 0 ? -1 : Math.idiv(control.millis() - lastStatus, 1000)
+        bluetooth.uartWriteString("{\"mb\":" + input.temperature() + ",\"age\":" + age + "}\n")
+    }
 })
 
 serial.redirectToUSB()
@@ -207,6 +233,7 @@ basic.forever(function () {
     const canBlink = mode != "happy" && mode != "surprise" && mode != "sleep"
     if (canBlink && blinkStep < 0 && now > nextBlink) {
         blinkStep = 0
+        blinked = true
     }
     if (blinkStep >= 0 && blinkStep < BLINK.length) {
         // 進める処理は描画のあと

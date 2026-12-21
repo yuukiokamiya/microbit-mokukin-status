@@ -12,6 +12,8 @@
     p 人がいる(1/0)  n 人数  d 距離[m]  e 表情(FER+ の英名)  ep その確からしさ  k 覚えている人(1)
     nm 名前  c 会話中(1)  z おやすみ中(1)  t チップの温度[℃]  f カメラの fps
     micro:bit から 5 秒ごと: mb micro:bit の温度[℃]  age 最後にボードから届いてからの秒
+    micro:bit から 250 ms ごと: m 目の表情  x y 黒目の位置(0..4 の 10 倍)  b まばたきを始めた(1)
+      → 上の目の絵を micro:bit の LED と同じ描き方で動かす
 -->
 <style>
   :root {
@@ -40,6 +42,11 @@
   }
   #demo.on { border-color: var(--accent); color: var(--accent); }
   #msg { font-size: 14px; color: var(--sub); margin: 0 0 12px; min-height: 1.4em; }
+  .eyeWrap {
+    background: #ebe7e1; border-radius: 20px; margin-bottom: 10px; overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  #eye { display: block; width: 100%; max-width: 480px; margin: 0 auto; aspect-ratio: 360 / 200; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .card {
     background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px;
@@ -67,6 +74,8 @@
   </div>
 </header>
 <p id="msg">「つなぐ」を押して、BBC micro:bit を選んでください。</p>
+
+<div class="eyeWrap"><canvas id="eye" width="360" height="200" aria-label="けんくんの目"></canvas></div>
 
 <div class="grid">
   <div class="card wide">
@@ -200,6 +209,7 @@ function onData(ev) {
 
 function show(s) {
   lastAny = Date.now();
+  if ("m" in s) { eyeData(s); return; }   // micro:bit の目（250 ms ごと）
   if ("mb" in s) {                    // micro:bit から（5 秒ごと）
     $("mbTemp").textContent = s.mb + " ℃";
     $("mbSub").textContent = s.age < 0 ? "ボードからまだ届いていません"
@@ -251,24 +261,159 @@ function show(s) {
   $("fps").textContent = typeof s.f === "number" ? `カメラ ${s.f} fps` : "";
 }
 
+// ---------------- けんくんの目（microbit_eye.ts と同じ描き方） ----------------
+const EYE_B = 180, LID_B = 120, DARK = 1.6, REACH = 1.4;
+const BLINK = [0.5, 1, 1, 0.5];
+const eyeSt = {
+  mode: "sleep", px: 2, py: 2, tx: 2, ty: 2,
+  last: 0,             // micro:bit から最後に目の状態が届いた時刻
+  local: false,        // デモ: ブラウザだけで動かす
+  blinkStep: -1, nextBlink: 0, nextWander: 0,
+};
+const frame = new Array(25).fill(0);
+
+function eyeData(s) {
+  eyeSt.mode = s.m;
+  eyeSt.tx = s.x / 10; eyeSt.ty = s.y / 10;
+  if (s.b && eyeSt.blinkStep < 0) eyeSt.blinkStep = 0;
+  eyeSt.last = Date.now();
+}
+
+function dot(x, y, b) {
+  if (x < 0 || x > 4 || y < 0 || y > 4) return;
+  const i = y * 5 + x;
+  if (b > frame[i]) frame[i] = b;
+}
+function drawEye(cx, cy, size, b) {
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
+    if ((x === 0 || x === 4) && (y === 0 || y === 4)) continue;
+    const wx = Math.max(0, 1 - Math.abs(x - cx) / size);
+    const wy = Math.max(0, 1 - Math.abs(y - cy) / size);
+    const d = Math.min(1, DARK * Math.sqrt(wx * wy));
+    dot(x, y, Math.round(b * (1 - d)));
+  }
+}
+function drawLid(l) {
+  const step = Math.round(l * 2);
+  if (step >= 1) for (let x = 0; x < 5; x++) { frame[x] = 0; frame[20 + x] = 0; }
+  if (step >= 2) for (let x = 0; x < 5; x++) { frame[5 + x] = 0; frame[15 + x] = 0; frame[10 + x] = LID_B; }
+}
+function pattern(rows, b) {
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) if (rows[y][x] === "#") dot(x, y, b);
+}
+
+function eyeStep() {
+  const now = Date.now();
+  const live = now - eyeSt.last < 1500;
+  const e = eyeSt;
+  if (!live && !e.local) e.mode = "sleep";               // つながっていない: 目を閉じている
+  if (e.local && !live) {                                 // デモ: きょろきょろ・まばたきもブラウザで
+    if (e.mode === "think") { e.tx = 2 + 0.9 * Math.sin(now / 700); e.ty = 1.2; }
+    else if (now > e.nextWander) {
+      e.tx = 2 + (Math.random() * 2.4 - 1.2); e.ty = 2 + (Math.random() * 1.2 - 0.6);
+      e.nextWander = now + 1200 + Math.random() * 2800;
+    }
+    const canBlink = !["happy", "surprise", "sleep"].includes(e.mode);
+    if (canBlink && e.blinkStep < 0 && now > e.nextBlink) e.blinkStep = 0;
+  }
+  if (e.mode === "surprise") { e.px = 2; e.py = 2; }
+  else { e.px += (e.tx - e.px) * 0.35; e.py += (e.ty - e.py) * 0.35; }
+
+  frame.fill(0);
+  if (e.mode === "happy") {
+    pattern([".....", ".###.", "#...#", ".....", "....."], 200);
+  } else if (e.mode === "surprise") {
+    drawEye(2, 2, 0.8, 255);
+  } else if (e.mode === "sleep") {
+    const b = Math.round(10 + 50 * (1 + Math.sin(now / 800)) / 2);
+    for (let x = 0; x < 5; x++) dot(x, 2, b);
+  } else {
+    let size = 1.3, b = EYE_B;
+    if (e.mode === "listen") size = 1.7;
+    if (e.mode === "speak") b = Math.round(EYE_B * (0.7 + 0.3 * Math.abs(Math.sin(now / 120))));
+    drawEye(e.px, e.py, size, b);
+    if (e.blinkStep >= 0 && e.blinkStep < BLINK.length) { drawLid(BLINK[e.blinkStep]); e.blinkStep++; }
+  }
+  if (e.blinkStep >= BLINK.length) { e.blinkStep = -1; e.nextBlink = now + 2000 + Math.random() * 4000; }
+}
+
+// 絵: 壁の前に、黒いフェルトの目と眼帯のひも、その中に micro:bit の 5x5 LED
+const cv = $("eye"), g = cv.getContext("2d");
+function setupCanvas() {
+  const r = window.devicePixelRatio || 1;
+  cv.width = 360 * r; cv.height = 200 * r;
+  g.setTransform(r, 0, 0, r, 0, 0);
+}
+function render() {
+  g.clearRect(0, 0, 360, 200);
+  // 眼帯のひも
+  g.fillStyle = "#141414";
+  g.beginPath(); g.moveTo(0, 62); g.lineTo(360, 40); g.lineTo(360, 58); g.lineTo(0, 80); g.closePath(); g.fill();
+  // 黒い目（アーモンド形のフェルト）
+  g.fillStyle = "#0d0d0d";
+  g.beginPath();
+  g.moveTo(62, 112);
+  g.bezierCurveTo(95, 30, 270, 25, 304, 92);
+  g.bezierCurveTo(285, 175, 110, 190, 62, 112);
+  g.closePath(); g.fill();
+  // micro:bit の基板
+  const cx = 182, cy = 106, pitch = 17;
+  g.fillStyle = "#1e1414";
+  g.beginPath();
+  if (g.roundRect) g.roundRect(cx - 52, cy - 52, 104, 104, 8); else g.rect(cx - 52, cy - 52, 104, 104);
+  g.fill();
+  // LED
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
+    const b = frame[y * 5 + x] / 255;
+    const lx = cx + (x - 2) * pitch - 4, ly = cy + (y - 2) * pitch - 6;
+    g.shadowBlur = 0;
+    g.fillStyle = "#3a2020";                              // 消えている LED
+    g.fillRect(lx, ly, 8, 12);
+    if (b > 0.01) {
+      g.shadowColor = `rgba(255, 30, 20, ${Math.min(1, b * 1.2)})`;
+      g.shadowBlur = 18 * b;
+      g.fillStyle = `rgba(255, ${Math.round(40 + 60 * b)}, ${Math.round(30 + 40 * b)}, ${0.25 + 0.75 * b})`;
+      g.fillRect(lx, ly, 8, 12);
+    }
+  }
+  g.shadowBlur = 0;
+  // 基板全体のぼんやりした赤い光
+  const sum = frame.reduce((a, v) => a + v, 0) / (25 * 255);
+  if (sum > 0) {
+    const grd = g.createRadialGradient(cx, cy, 10, cx, cy, 90);
+    grd.addColorStop(0, `rgba(255, 40, 30, ${0.35 * sum})`);
+    grd.addColorStop(1, "rgba(255, 40, 30, 0)");
+    g.fillStyle = grd; g.fillRect(cx - 90, cy - 90, 180, 180);
+  }
+}
+setupCanvas();
+window.addEventListener("resize", setupCanvas);
+setInterval(() => { eyeStep(); render(); }, 30);
+
 // デモ: micro:bit なしで画面の動きを見る（2 秒ごとに場面が変わる）
 const DEMO = [
-  { p: 0, n: 0, d: null, c: 0, z: 1, t: 48.2, f: 2.0 },
-  { p: 1, n: 1, d: 3.2, c: 0, z: 0, t: 52.5, f: 9.8, e: "neutral", ep: 0.71 },
-  { p: 1, n: 1, d: 1.2, c: 1, z: 0, t: 63.1, f: 9.6, e: "happiness", ep: 0.64, k: 1, nm: "たろう" },
-  { p: 1, n: 2, d: 0.9, c: 1, z: 0, t: 66.4, f: 9.5, e: "surprise", ep: 0.52, k: 1, nm: "たろう" },
-  { p: 1, n: 1, d: 1.0, c: 1, z: 0, t: 72.0, f: 9.7, e: "sadness", ep: 0.45 },
+  { p: 0, n: 0, d: null, c: 0, z: 1, t: 48.2, f: 2.0, eye: "sleep" },
+  { p: 1, n: 1, d: 3.2, c: 0, z: 0, t: 52.5, f: 9.8, e: "neutral", ep: 0.71, eye: "surprise" },
+  { p: 1, n: 1, d: 1.2, c: 1, z: 0, t: 63.1, f: 9.6, e: "happiness", ep: 0.64, k: 1, nm: "たろう", eye: "happy" },
+  { p: 1, n: 2, d: 0.9, c: 1, z: 0, t: 66.4, f: 9.5, e: "surprise", ep: 0.52, k: 1, nm: "たろう", eye: "listen" },
+  { p: 1, n: 2, d: 0.9, c: 1, z: 0, t: 66.9, f: 9.5, e: "neutral", ep: 0.66, k: 1, nm: "たろう", eye: "think" },
+  { p: 1, n: 1, d: 1.0, c: 1, z: 0, t: 72.0, f: 9.7, e: "sadness", ep: 0.45, eye: "speak" },
+  { p: 1, n: 1, d: 1.1, c: 0, z: 0, t: 68.3, f: 9.7, e: "neutral", ep: 0.8, eye: "idle" },
 ];
 let demoTimer = null, demoStep = 0;
 $("demo").addEventListener("click", () => {
   if (demoTimer) {
     clearInterval(demoTimer); demoTimer = null;
+    eyeSt.local = false;
     $("demo").classList.remove("on"); setMsg("デモを止めました。");
     return;
   }
   $("demo").classList.add("on"); setMsg("デモ中（作りもののデータです）");
+  eyeSt.local = true;
   const tick = () => {
-    show(DEMO[demoStep++ % DEMO.length]);
+    const d = DEMO[demoStep++ % DEMO.length];
+    eyeSt.mode = d.eye;
+    show(d);
     show({ mb: 24, age: 0 });
   };
   tick(); demoTimer = setInterval(tick, 2000);
