@@ -326,6 +326,7 @@ function show(s) {
 const VOICE_INFO = {
   "4sir": ["ソラ", "澄んだ、やわらかい声。アニメの主人公風"],
   "GgrS": ["ユウキ", "本人の声から作った声（クローン）"],
+  "kAVF": ["ユタカ", "年配の男性の声（クローン）"],
   "Bj4M": ["ヒロ", "落ち着いた、ややハスキーな声"],
   "ss9c": ["ダイスケ", "まじめで、低めの声"],
   "LIis": ["ハドウ", "若い男性の、やわらかい声"],
@@ -358,7 +359,7 @@ const VOICE_INFO = {
   "pNIn": ["Adam", "英語の男性の声。力強い"],
   "pqHf": ["Bill", "英語の男性の声。年配で落ち着いた"],
 };
-const DEMO_VL = ["4sir", "GgrS", "Bj4M", "ss9c", "LIis", "b34J", "j210", "GxxM", "Ebuv", "Mv8A", "GKDa", "AYFJ"];
+const DEMO_VL = ["4sir", "GgrS", "kAVF", "Bj4M", "ss9c", "LIis", "b34J", "j210", "GxxM", "Ebuv", "Mv8A", "GKDa", "AYFJ"];
 let voiceList = null;           // ボードから届いた声の一覧（声 ID の先頭 4 文字）
 let voice = null;               // ボードから届いた [声の番号, 声の数, 速さ, 感情の強さ]
 let vEditUntil = 0;             // スライダーを動かしたあと、しばらくはボードの値で上書きしない
@@ -624,7 +625,7 @@ $("demo").addEventListener("click", () => {
   const tick = () => {
     const d = DEMO[demoStep++ % DEMO.length];
     eyeSt.mode = d.eye;
-    if (!voiceList) voiceList = DEMO_VL;                      // デモ: ソラ（いつもの声）、ユウキ、日本語の 10 の声
+    if (!voiceList) voiceList = DEMO_VL;                      // デモ: ソラ（いつもの声）、ユウキ、ユタカ、日本語の 10 の声
     d.vo = voice && voice[1] > 0 ? voice : [1, voiceList.length, 1.0, 0.3];
     show(d);
     show({ mb: 24, age: 0 });
