@@ -13,6 +13,7 @@
     nm 名前  c 会話中(1)  z おやすみ中(1)  t チップの温度[℃]  f 人の検出の回数/秒
     ms 処理時間[ms]: [1 フレーム全体, 前処理, detect 全体, DRP-AI YOLO, C 前後処理, 顔, 距離, スマホへの送信]
     vo 声: [声の番号, 登録してある声の数(0 = 変えられない), 速さ, 感情の強さ]
+    a 声だけで話している(1): カメラに映っていない人と会話中（k・nm は名乗った名前から）
     vl 声の一覧（10 秒ごとに別の行で）: 声 ID の先頭 4 文字の並び。名前と特徴はこのページの VOICE_INFO から
   スマホから送る 1 行（micro:bit の RX 6e400003 に書く。micro:bit がボードへ渡す）:
     V v2 声 2 にする／V s1.05 速さ／V e0.3 感情の強さ／V t 試しに話す
@@ -281,7 +282,7 @@ function show(s) {
   $("stateSub").textContent = s.z ? "しばらく人が来ていません" : "";
 
   // 人
-  $("people").textContent = s.p ? (s.n > 1 ? `${s.n} 人` : "いる") : "いない";
+  $("people").textContent = s.p ? (s.n > 1 ? `${s.n} 人` : "いる") : s.a ? "声だけ（カメラの外）" : "いない";
 
   // 距離
   if (s.p && typeof s.d === "number") {
@@ -293,7 +294,7 @@ function show(s) {
     bar.style.background = near ? "var(--ok)" : "var(--warn)";
   } else {
     $("dist").textContent = "—";
-    $("distSub").textContent = s.p ? "測っています" : "";
+    $("distSub").textContent = s.p ? "測っています" : s.a ? "カメラに映っていません" : "";
     $("distBar").style.width = "0";
   }
 
@@ -305,8 +306,9 @@ function show(s) {
   $("emoSub").textContent = emo && s.ep ? `確からしさ ${Math.round(s.ep * 100)}%（外れることもあります）` : "";
 
   // 名前
-  $("nameCard").classList.toggle("dim", !s.p);
-  $("name").textContent = !s.p ? "—" : s.nm ? s.nm + " さん" : s.k ? "会ったことのある人" : "まだ分かりません";
+  const who = s.p || s.a;                                   // 見えている人か、声だけで話している人
+  $("nameCard").classList.toggle("dim", !who);
+  $("name").textContent = !who ? "—" : s.nm ? s.nm + " さん" : s.k ? "会ったことのある人" : "まだ分かりません";
 
   // 温度
   if (typeof s.t === "number") {
