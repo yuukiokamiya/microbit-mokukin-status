@@ -325,6 +325,7 @@ function show(s) {
 // ElevenLabs の声（アカウントの「自分の音声」。ELEVEN_VOICES.md）。キーは声 ID の先頭 4 文字
 const VOICE_INFO = {
   "4sir": ["ソラ", "澄んだ、やわらかい声。アニメの主人公風"],
+  "GgrS": ["ユウキ", "本人の声から作った声（クローン）"],
   "Bj4M": ["ヒロ", "落ち着いた、ややハスキーな声"],
   "ss9c": ["ダイスケ", "まじめで、低めの声"],
   "LIis": ["ハドウ", "若い男性の、やわらかい声"],
@@ -391,7 +392,7 @@ function showVoice(vo, force) {
     $("vbtns").innerHTML = Array.from({ length: n }, (_, i) => {
       const info = voiceList && VOICE_INFO[voiceList[i]];
       const name = info ? info[0] : "声 " + (i + 1);
-      const note = (info ? info[1] : "") + (i === 0 ? (info ? "（いつもの声）" : "いつもの声") : "");
+      const note = (info ? info[1] : i ? "ボードに登録した声" : "") + (i === 0 ? (info ? "（いつもの声）" : "いつもの声") : "");
       return `<button data-v="${i + 1}"><b>${name}</b><span>${note}</span></button>`;
     }).join("");
   }
