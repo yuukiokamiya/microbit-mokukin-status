@@ -13,6 +13,7 @@
     nm 名前  c 会話中(1)  z おやすみ中(1)  t チップの温度[℃]  f 人の検出の回数/秒
     ms 処理時間[ms]: [1 フレーム全体, 前処理, detect 全体, DRP-AI YOLO, C 前後処理, 顔, 距離, スマホへの送信]
     vo 声: [声の番号, 登録してある声の数(0 = 変えられない), 速さ, 感情の強さ]
+    vl 声の一覧（10 秒ごとに別の行で）: 声 ID の先頭 4 文字の並び。名前と特徴はこのページの VOICE_INFO から
   スマホから送る 1 行（micro:bit の RX 6e400003 に書く。micro:bit がボードへ渡す）:
     V v2 声 2 にする／V s1.05 速さ／V e0.3 感情の強さ／V t 試しに話す
     micro:bit から 5 秒ごと: mb micro:bit の温度[℃]  age 最後にボードから届いてからの秒
@@ -75,12 +76,15 @@
   table.perf td { padding: 4px 0; border-top: 1px solid var(--line); }
   table.perf td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
   table.perf .note { color: var(--sub); font-size: 12px; font-weight: 400; }
-  .vbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .vbtns { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; max-height: 330px; overflow-y: auto; }
   .vbtns button, .vtry {
     font-size: 16px; border-radius: 12px; padding: 10px 14px; border: 1px solid var(--line);
     background: var(--card); color: var(--ink);
   }
-  .vbtns button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .vbtns button { text-align: left; display: flex; flex-direction: column; gap: 2px; }
+  .vbtns button span { font-size: 13px; color: var(--sub); }
+  .vbtns button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .vbtns button.on span { color: #fde; }
   .vtry { margin-top: 8px; }
   button:disabled, input:disabled { opacity: .4; }
   .slider { display: block; font-size: 15px; margin-top: 8px; }
@@ -133,6 +137,7 @@
 
   <div class="card wide" id="voiceCard">
     <div class="label">声</div>
+    <div class="big" id="vNow">—</div>
     <div class="vbtns" id="vbtns"></div>
     <label class="slider">速さ <b id="spV">—</b>
       <input type="range" id="sp" min="0.7" max="1.2" step="0.05" value="1.0"></label>
@@ -257,6 +262,10 @@ function onData(ev) {
 function show(s) {
   lastAny = Date.now();
   if ("m" in s) { eyeData(s); return; }   // micro:bit の目（250 ms ごと）
+  if ("vl" in s) {                         // ボードの声の一覧（10 秒ごと）
+    if (Array.isArray(s.vl)) { voiceList = s.vl.map(String); if (voice) showVoice(voice); }
+    return;
+  }
   if ("mb" in s) {                    // micro:bit から（5 秒ごと）
     $("mbTemp").textContent = s.mb + " ℃";
     $("mbSub").textContent = s.age < 0 ? "ボードからまだ届いていません"
@@ -312,13 +321,50 @@ function show(s) {
 
 // ---------------- 声（スマホ → micro:bit → ボード） ----------------
 // 1 回に送るのは「V v2」「V s1.05」「V e0.3」「V t」の 1 行だけ（BLE の 1 回分 20 バイトに収まる）。
-// ボードに登録した声（ELEVEN_VOICE_ID, _2 .. _5）からだけ選べる。変えると数秒後に新しい声で作り直す。
+// ボードの一覧（greeter.py の VOICES。10 秒ごとに "vl" で届く）からだけ選べる。変えると数秒後に新しい声で作り直す。
+// ElevenLabs の声（アカウントの「自分の音声」。ELEVEN_VOICES.md）。キーは声 ID の先頭 4 文字
+const VOICE_INFO = {
+  "4sir": ["ソラ", "澄んだ、やわらかい声。アニメの主人公風"],
+  "Bj4M": ["ヒロ", "落ち着いた、ややハスキーな声"],
+  "ss9c": ["ダイスケ", "まじめで、低めの声"],
+  "LIis": ["ハドウ", "若い男性の、やわらかい声"],
+  "b34J": ["ケンゾウ", "落ち着いた、ていねいな声"],
+  "j210": ["ヒナタ", "若い男性の、落ち着いた声"],
+  "GxxM": ["コージー", "20〜30 代の男性の声"],
+  "Ebuv": ["サワロ", "声優。深く温かい低音"],
+  "Mv8A": ["イシバシ", "深く力強い、昔ながらの男性の声"],
+  "GKDa": ["アサヒ", "若い男性の、落ち着いた会話向きの声"],
+  "AYFJ": ["タツキ", "40 代の男性。低めで信頼感のある声"],
+  "hpp4": ["Bella", "英語の女性の声。明るく温かい"],
+  "CwhR": ["Roger", "英語の男性の声。くだけた感じ"],
+  "EXAV": ["Sarah", "英語の女性の声。落ち着いて頼もしい"],
+  "FGY2": ["Laura", "英語の女性の声。元気"],
+  "IKne": ["Charlie", "英語の男性の声。元気"],
+  "JBFq": ["George", "英語の男性の声。温かい語り手"],
+  "N2lV": ["Callum", "英語の男性の声。しゃがれ声"],
+  "SAz9": ["River", "英語の中性的な声"],
+  "SOYH": ["Harry", "英語の男性の声。勇ましい"],
+  "TX3L": ["Liam", "英語の男性の声。元気な若者"],
+  "Xb7h": ["Alice", "英語の女性の声。先生のよう"],
+  "XrEx": ["Matilda", "英語の女性の声。落ち着いたアルト"],
+  "bIHb": ["Will", "英語の男性の声。のんびり"],
+  "cgSg": ["Jessica", "英語の女性の声。明るく楽しい"],
+  "cjVi": ["Eric", "英語の男性の声。なめらか"],
+  "iP95": ["Chris", "英語の男性の声。気さく"],
+  "nPcz": ["Brian", "英語の男性の声。深く安心感がある"],
+  "onwK": ["Daniel", "英語の男性の声。アナウンサー"],
+  "pFZP": ["Lily", "英語の女性の声。つややか"],
+  "pNIn": ["Adam", "英語の男性の声。力強い"],
+  "pqHf": ["Bill", "英語の男性の声。年配で落ち着いた"],
+};
+const DEMO_VL = ["4sir", "Bj4M", "ss9c", "LIis", "b34J", "j210", "GxxM", "Ebuv", "Mv8A", "GKDa", "AYFJ"];
+let voiceList = null;           // ボードから届いた声の一覧（声 ID の先頭 4 文字）
 let voice = null;               // ボードから届いた [声の番号, 声の数, 速さ, 感情の強さ]
 let vEditUntil = 0;             // スライダーを動かしたあと、しばらくはボードの値で上書きしない
 let sendChain = Promise.resolve();
 function sendCmd(cmd) {
   if (demoTimer) {              // デモ: 送ったつもりで画面だけ変える
-    const v = voice ? voice.slice() : [1, 3, 1.0, 0.3];
+    const v = voice ? voice.slice() : [1, DEMO_VL.length, 1.0, 0.3];
     const k = cmd[2], x = cmd.slice(3);
     if (k === "v") v[0] = +x; else if (k === "s") v[2] = +x; else if (k === "e") v[3] = +x;
     voice = v; showVoice(v, true);
@@ -336,14 +382,22 @@ function showVoice(vo, force) {
   for (const el of [$("sp"), $("em"), $("vTry")]) el.disabled = !ok;
   if (!Array.isArray(vo)) return;
   voice = vo;
-  if (!ok) { $("vbtns").innerHTML = ""; $("vMsg").textContent = "この設定では声を変えられません（ElevenLabs のときだけ）"; return; }
+  if (!ok) { $("vbtns").innerHTML = ""; $("vbtns").dataset.key = ""; $("vNow").textContent = "—"; $("vMsg").textContent = "この設定では声を変えられません（ElevenLabs のときだけ）"; return; }
   const [cur, n, sp, em] = vo;
   if (/変えられません|つなぐと/.test($("vMsg").textContent)) $("vMsg").textContent = "ボタンとスライダーで変えられます";
-  if ($("vbtns").children.length !== n) {
-    $("vbtns").innerHTML = Array.from({ length: n }, (_, i) =>
-      `<button data-v="${i + 1}">${i === 0 ? "いつもの声" : "声 " + (i + 1)}</button>`).join("");
+  const key = n + ":" + (voiceList || []).join(",");
+  if ($("vbtns").dataset.key !== key) {         // 声の数か一覧が変わったら並べ直す
+    $("vbtns").dataset.key = key;
+    $("vbtns").innerHTML = Array.from({ length: n }, (_, i) => {
+      const info = voiceList && VOICE_INFO[voiceList[i]];
+      const name = info ? info[0] : "声 " + (i + 1);
+      const note = (info ? info[1] : "") + (i === 0 ? (info ? "（いつもの声）" : "いつもの声") : "");
+      return `<button data-v="${i + 1}"><b>${name}</b><span>${note}</span></button>`;
+    }).join("");
   }
   [...$("vbtns").children].forEach((b) => b.classList.toggle("on", +b.dataset.v === cur));
+  const curInfo = voiceList && VOICE_INFO[voiceList[cur - 1]];
+  $("vNow").textContent = curInfo ? curInfo[0] : "声 " + cur;
   if (force || Date.now() > vEditUntil) {
     $("sp").value = sp; $("em").value = em;
   }
@@ -569,7 +623,8 @@ $("demo").addEventListener("click", () => {
   const tick = () => {
     const d = DEMO[demoStep++ % DEMO.length];
     eyeSt.mode = d.eye;
-    d.vo = voice && voice[1] > 0 ? voice : [1, 3, 1.0, 0.3];   // デモ: 声は 3 つ登録してあることにする
+    if (!voiceList) voiceList = DEMO_VL;                      // デモ: 日本語の 11 の声（ソラがいつもの声）
+    d.vo = voice && voice[1] > 0 ? voice : [1, voiceList.length, 1.0, 0.3];
     show(d);
     show({ mb: 24, age: 0 });
   };
