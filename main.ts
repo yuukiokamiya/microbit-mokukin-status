@@ -12,6 +12,7 @@
 // ・ボタン A：表情を順に切り替え（テスト用）／ボタン B：まばたき
 // ・BLE UART（スマホの Bluefy で ble_status.html を開いてつなぐ）：
 //     ボードからの S の json、250 ms ごとに目の状態、5 秒ごとに micro:bit の温度を送る（下の「BLE」）
+//     スマホからの「V ...」（声の設定）は、USB シリアルでボードへ渡す
 //   MakeCode での準備：
 //     1. 「拡張機能」で bluetooth を追加（radio と一緒には使えないので、radio を外すか聞かれたら外す）
 //     2. 歯車 →「プロジェクトの設定」で「No Pairing Required」を選ぶ（ペアリングなしでつながる）
@@ -164,6 +165,13 @@ bluetooth.onBluetoothDisconnected(function () {
     bleOn = false
 })
 bluetooth.startUartService()
+// スマホ → ボード：「V ...」（声の設定。v2 = 声 2、s1.05 = 速さ、e0.3 = 感情の強さ、t = 試しに話す）を
+// そのまま USB シリアルでボードへ渡す。ほかの行は捨てる（近くの誰でもつなげるので、渡すのは V だけ）
+bluetooth.onUartDataReceived(serial.delimiters(Delimiters.NewLine), function () {
+    let v = bluetooth.uartReadUntil(serial.delimiters(Delimiters.NewLine))
+    if (v.length > 0 && v.charAt(v.length - 1) == "\r") v = v.substr(0, v.length - 1)
+    if (v.length >= 3 && v.length <= 16 && v.substr(0, 2) == "V ") serial.writeLine(v)
+})
 let nextMb = 0
 basic.forever(function () {
     basic.pause(250)
