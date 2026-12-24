@@ -520,7 +520,7 @@ function eyeStep() {
       e.tx = 2 + (Math.random() * 2.4 - 1.2); e.ty = 2 + (Math.random() * 1.2 - 0.6);
       e.nextWander = now + 1200 + Math.random() * 2800;
     }
-    const canBlink = !["happy", "surprise", "sleep"].includes(e.mode);
+    const canBlink = !["happy", "surprise", "sleep", "error"].includes(e.mode);
     if (canBlink && e.blinkStep < 0 && now > e.nextBlink) e.blinkStep = 0;
   }
   if (e.mode === "surprise") { e.px = 2; e.py = 2; }
@@ -531,6 +531,8 @@ function eyeStep() {
     pattern([".....", ".###.", "#...#", ".....", "....."], 200);
   } else if (e.mode === "surprise") {
     drawEye(2, 2, 0.8, 255);
+  } else if (e.mode === "error") {                        // カメラの異常:「十」（電源の入れ直しが必要）
+    pattern(["..#..", "..#..", "#####", "..#..", "..#.."], 255);
   } else if (e.mode === "sleep") {
     const b = Math.round(10 + 50 * (1 + Math.sin(now / 800)) / 2);
     for (let x = 0; x < 5; x++) dot(x, 2, b);
